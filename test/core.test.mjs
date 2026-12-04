@@ -7,6 +7,7 @@ import {
   nodeVersionOk,
   parseCliJson,
   pickPassing,
+  isRateLimited,
   mergeOpencodeConfig,
   upsertMarkedBlock,
   createCore,
@@ -14,6 +15,8 @@ import {
   FAST_CANDIDATES,
   KIT_MARK_START,
   listKitFiles,
+  COMBO_STRATEGY,
+  claudeCodeSkillNames,
 } from "../lib/core.mjs";
 
 test("nodeVersionOk follows OmniRoute's engines range", () => {
@@ -30,6 +33,15 @@ test("parseCliJson skips the env banner", () => {
 test("pickPassing keeps candidate order and drops failures", () => {
   const results = { b: { pass: true }, a: { pass: false }, c: { pass: true } };
   assert.deepEqual(pickPassing(["a", "b", "c", "d"], results), ["b", "c"]);
+});
+
+test("pickPassing keeps rate-limited models, but only alongside a model that passed", () => {
+  const results = { a: { pass: true }, b: { pass: false, limited: true }, c: { pass: false } };
+  assert.deepEqual(pickPassing(["b", "a", "c"], results), ["b", "a"]);
+  assert.deepEqual(pickPassing(["b", "c"], results), []);
+  assert.ok(isRateLimited("All credentials for model x:free are cooling down"));
+  assert.ok(isRateLimited("[429]: Too Many Requests"));
+  assert.ok(!isRateLimited("[401]: Unauthorized access"));
 });
 
 test("mergeOpencodeConfig sets provider and defaults, keeps other settings", () => {
@@ -118,7 +130,7 @@ function fakeOmniroute({ passing = [], providers = [], failCreate = false, failL
 function tmpEnv() {
   const dir = mkdtempSync(join(tmpdir(), "kit-test-"));
   // OPENCODE_CONFIG_DIR keeps the kit out of the real ~/.config/opencode during tests.
-  return { dir, env: { OPENCODE_CONFIG: join(dir, "opencode", "opencode.json"), OPENCODE_CONFIG_DIR: join(dir, "kitdir") } };
+  return { dir, env: { OPENCODE_CONFIG: join(dir, "opencode", "opencode.json"), OPENCODE_CONFIG_DIR: join(dir, "kitdir"), OMNI_KIT_CLAUDE_SKILLS_DIR: join(dir, "claude-skills") } };
 }
 
 test("runSetup: builds combos from passing models in order, writes config, installs kit", async () => {
@@ -131,7 +143,7 @@ test("runSetup: builds combos from passing models in order, writes config, insta
 
   assert.deepEqual(r.code, [CODE_CANDIDATES[0], CODE_CANDIDATES[1]]);
   assert.deepEqual(r.fast, [FAST_CANDIDATES[2]]);
-  assert.deepEqual(fake.state.combos.map((c) => [c.name, c.strategy]), [["free-code", "priority"], ["free-fast", "priority"]]);
+  assert.deepEqual(fake.state.combos.map((c) => [c.name, c.strategy]), [["free-code", COMBO_STRATEGY], ["free-fast", COMBO_STRATEGY]]);
   assert.ok(logs.some((l) => l.includes("NVIDIA NIM: connected, key works")));
   assert.ok(logs.some((l) => l.includes("OpenRouter: keeping existing connection")));
   assert.ok(!fake.state.calls.some((c) => c.includes("good")), "provider key must never appear in CLI args");
@@ -235,4 +247,29 @@ test("opencode.json is written owner-only (it holds an API key)", { skip: proces
   const w = core.writeOpencodeConfig({ key: "k", code: ["a"], fast: ["b"] });
   assert.equal(statSync(env.OPENCODE_CONFIG).mode & 0o777, 0o600);
   assert.equal(statSync(w.backup).mode & 0o777, 0o600);
+});
+
+test("combos use a sticky strategy so a rate-limited model doesn't make the agent alternate", () => {
+  assert.equal(COMBO_STRATEGY, "lkgp");
+});
+
+test("Claude Code skills are turned off in OpenCode, user choices kept", async () => {
+  const { mkdirSync } = await import("node:fs");
+  const fake = fakeOmniroute();
+  const { env } = tmpEnv();
+  for (const [dir, name] of [["a", "dev-orchestrator"], ["synced/x/docx", "docx"], ["mine", "keep-me"]]) {
+    mkdirSync(join(env.OMNI_KIT_CLAUDE_SKILLS_DIR, dir), { recursive: true });
+    writeFileSync(join(env.OMNI_KIT_CLAUDE_SKILLS_DIR, dir, "SKILL.md"), `---\nname: ${name}\ndescription: d\n---\nbody`);
+  }
+  assert.deepEqual(claudeCodeSkillNames(env.OMNI_KIT_CLAUDE_SKILLS_DIR), ["dev-orchestrator", "docx", "keep-me"]);
+  mkdirSync(join(env.OPENCODE_CONFIG, ".."), { recursive: true });
+  writeFileSync(env.OPENCODE_CONFIG, JSON.stringify({ permission: { bash: "ask", skill: { "keep-me": "allow" } } }));
+  const core = createCore({ runCli: fake.runCli, fetchImpl: fake.fetchImpl, env });
+  core.writeOpencodeConfig({ key: "k", code: ["a"], fast: ["b"] });
+  const cfg = JSON.parse(readFileSync(env.OPENCODE_CONFIG, "utf8"));
+  assert.deepEqual(cfg.permission.skill, { "keep-me": "allow", "dev-orchestrator": "deny", docx: "deny" });
+  assert.equal(cfg.permission.bash, "ask");
+  const off = createCore({ runCli: fake.runCli, fetchImpl: fake.fetchImpl, env: { ...env, OMNI_KIT_KEEP_CLAUDE_SKILLS: "1", OPENCODE_CONFIG: join(env.OPENCODE_CONFIG, "..", "other.json") } });
+  off.writeOpencodeConfig({ key: "k", code: ["a"], fast: ["b"] });
+  assert.equal(JSON.parse(readFileSync(join(env.OPENCODE_CONFIG, "..", "other.json"), "utf8")).permission, undefined);
 });

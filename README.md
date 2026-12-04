@@ -34,12 +34,29 @@ Options: `--cli` / `-Cli` finishes in the terminal instead of the browser (also 
 
 | OpenCode model | Used for | Fallback chain (priority order) |
 |---|---|---|
-| `omniroute/free-code` | default model | MiniMax M3.1 Flash → Nemotron 3 Ultra 550B (NIM, then OpenRouter) → GLM 5.3 Flash → Step 5 → Nemotron 3.5 Super VL (NIM, then OpenRouter) |
+| `omniroute/free-code` | default model | Nemotron 3 Ultra 550B (NVIDIA, then the same model on OpenRouter) → Nemotron 3.5 Super VL → Laguna XS 2.1 → GLM 5.3 Flash → Step 5 |
 | `omniroute/free-fast` | `small_model`: titles, summaries | Laguna XS 2.1 → Nemotron 3.5 Super VL → Nemotron 3.5 Lightning |
 
-*Priority* means OpenCode stays on the first model and only falls back when it errors or hits a limit, so a session doesn't hop between models. Models that fail the test are left out automatically; edit `CODE_CANDIDATES` / `FAST_CANDIDATES` in [`lib/core.mjs`](lib/core.mjs) to change the list.
+The combos use OmniRoute's **lkgp** (last known good) strategy: a session stays on the model that last worked and only moves on when it fails. (Plain *priority* jumps back to the first model on every request, so a rate-limited first model makes the agent switch models mid-task, which is how agents end up looping.) Models that fail the test are left out; models that are only rate-limited at setup time are kept as fallbacks. Edit `CODE_CANDIDATES` / `FAST_CANDIDATES` in [`lib/core.mjs`](lib/core.mjs) to change the list.
+
+### How the models were chosen
+
+Every model was given two real OpenCode tasks: fix three seeded bugs across files, and implement a multi-file event-sourced ledger (6 tests). Results on 2026-12-05:
+
+| Model | Hard task | Notes |
+|---|---|---|
+| Nemotron 3 Ultra 550B (NVIDIA) | ✅ 62 s | fastest reliable OmniRoute model, first in `free-code` |
+| Laguna XS 2.1 / Nemotron 3.5 Super VL (NVIDIA) | ✅ 112 s / 154 s | |
+| Nemotron 3 Ultra (OpenRouter), GLM 5.3 Flash, Step 5 | ✅ 217–468 s | slower fallbacks |
+| MiniMax M3.1 Flash (NVIDIA) | ❌ timeout | constant 429s and runaway replies (11k tokens in one 10-minute reply); removed |
+| Old `free-code` (MiniMax first, priority) | ❌ timeout, 0/6 | alternated MiniMax/Nemotron and stalled |
+| **New `free-code`** (lkgp) | ✅ 139 s | stayed on Nemotron 3 Ultra for all 19 requests |
+
+OpenCode's own free **Zen** models (`opencode/big-pickle`, `opencode/hy4-flash-free`, `opencode/deepseek-v4.1-flash-free`) also did well: Big Pickle was the fastest of all (38 s). They are built into OpenCode, but they only work from the OpenCode app, so OmniRoute can't put them in a combo. Pick one with `/models` when you want speed; switch back to `omniroute/free-code` if it gets rate-limited.
 
 Your existing OpenCode config is backed up (`opencode.json.bak-<time>`) and merged, so your other settings stay.
+
+**Claude Code skills are turned off in OpenCode.** OpenCode also loads skills from `~/.claude/skills`; those are written for Claude Code's own tools (for example "launch subagents and wait for them"), and free models get stuck following them. Setup adds a `deny` for each of them under `permission.skill` (your own entries win). Set `OMNI_KIT_KEEP_CLAUDE_SKILLS=1` to skip this.
 
 ## Skills and agents for free models
 

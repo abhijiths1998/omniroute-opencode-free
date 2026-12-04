@@ -86,7 +86,13 @@ jobs:
           node configure.mjs --kit-only
           test -f ~/.config/opencode/skills/precise-edits/SKILL.md
           grep -q "omniroute-free-kit:start" ~/.config/opencode/AGENTS.md
-          cd "$RUNNER_TEMP" && opencode debug agents | grep -q '"scout"'
+          cd "$RUNNER_TEMP"
+          opencode --version
+          # OpenCode 2.x has "debug agents"; 1.x has "debug agent <name>" and "debug skill".
+          { opencode debug agents 2>/dev/null || opencode debug agent scout; } | tee agents.txt
+          grep -q scout agents.txt
+          grep -qi "omniroute/free-fast\|free-fast" agents.txt
+          if opencode debug skill > skills.txt 2>/dev/null; then cat skills.txt; grep -q precise-edits skills.txt; fi
       - name: setup UI answers
         run: |
           OMNI_KIT_UI_TOKEN=ci node ui/server.mjs --no-open > ui.log 2>&1 &
@@ -125,12 +131,17 @@ jobs:
           if ($code -ne 1) { throw "expected exit 1, got $code" }
           if ($out -notmatch 'key created') { throw 'API key was not created' }
           if ($out -notmatch 'No free model passed') { throw 'unexpected failure' }
+          exit 0   # the expected exit 1 from configure would otherwise fail this step
       - name: kit installs
         shell: pwsh
         run: |
           node configure.mjs --kit-only
           if (-not (Test-Path "$HOME\.config\opencode\skills\precise-edits\SKILL.md")) { throw 'kit missing' }
           opencode --version
+          $a = opencode debug agent scout | Out-String
+          Write-Host $a
+          if ($a -notmatch 'scout') { throw 'scout agent not loaded' }
+          exit 0
       - name: setup UI answers
         shell: pwsh
         run: |

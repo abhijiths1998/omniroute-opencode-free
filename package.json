@@ -1,0 +1,15 @@
+{
+  "name": "omniroute-opencode-free",
+  "version": "1.0.0",
+  "description": "One-command setup of OmniRoute + OpenCode with free models only, a local setup UI, and skills that make free models more accurate.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.22.2 <23 || >=24.0.0 <27" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "check": "node --check configure.mjs && node --check lib/core.mjs && node --check ui/server.mjs",
+    "ui": "node ui/server.mjs",
+    "configure": "node configure.mjs"
+  }
+}

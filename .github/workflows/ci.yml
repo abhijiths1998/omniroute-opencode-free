@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: shellcheck
+        run: shellcheck -S warning setup.sh
+      - name: node --check
+        run: npm run check
+      - name: setup.cmd uses CRLF
+        run: file setup.cmd | grep -q CRLF
+
+  powershell-lint:
+    name: Lint (PowerShell)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $issues = Invoke-ScriptAnalyzer -Path setup.ps1 -Severity Error
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+
+  test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+
+  install-linux:
+    name: Installer (Linux, real OmniRoute + OpenCode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated OpenCode config path
+        run: echo "OPENCODE_CONFIG=$RUNNER_TEMP/oc/opencode.json" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: setup.sh (install + start, no configure)
+        run: SETUP_SKIP_CONFIGURE=1 bash setup.sh
+      - name: OmniRoute is healthy
+        run: curl -fsS -m 30 http://localhost:20128/api/health
+      - name: configure without provider keys fails cleanly
+        run: |
+          set +e
+          node configure.mjs --yes 2>&1 | tee out.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" = 1
+          grep -q "key created" out.txt
+          grep -q "No free model passed" out.txt
+      - name: kit installs and OpenCode loads the agents
+        run: |
+          export PATH="$HOME/.opencode/bin:$PATH"
+          node configure.mjs --kit-only
+          test -f ~/.config/opencode/skills/precise-edits/SKILL.md
+          grep -q "omniroute-free-kit:start" ~/.config/opencode/AGENTS.md
+          cd "$RUNNER_TEMP" && opencode debug agents | grep -q '"scout"'
+      - name: setup UI answers
+        run: |
+          OMNI_KIT_UI_TOKEN=ci node ui/server.mjs --no-open > ui.log 2>&1 &
+          for i in $(seq 1 20); do curl -fsS -m 2 http://127.0.0.1:20140/ >/dev/null && break; sleep 1; done
+          if curl -fsS http://127.0.0.1:20140/ | grep -q '"ci"'; then echo "token leaked in page"; exit 1; fi
+          curl -fsS -m 60 -H 'X-Kit-Token: ci' http://127.0.0.1:20140/api/status | tee status.json
+          node -e 'const s=require("./status.json"); if(!s.omniroute.up||!s.tools.omniroute) process.exit(1)'
+
+  install-windows:
+    name: Installer (Windows, real OmniRoute + OpenCode)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated OpenCode config path
+        shell: pwsh
+        run: Add-Content $env:GITHUB_ENV "OPENCODE_CONFIG=$env:RUNNER_TEMP\oc\opencode.json"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: setup.ps1 (install + start, no configure)
+        shell: powershell
+        run: |
+          $env:SETUP_SKIP_CONFIGURE = '1'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: OmniRoute is healthy
+        shell: pwsh
+        run: Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 http://localhost:20128/api/health
+      - name: configure without provider keys fails cleanly
+        shell: pwsh
+        run: |
+          $out = node configure.mjs --yes 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 1) { throw "expected exit 1, got $code" }
+          if ($out -notmatch 'key created') { throw 'API key was not created' }
+          if ($out -notmatch 'No free model passed') { throw 'unexpected failure' }
+      - name: kit installs
+        shell: pwsh
+        run: |
+          node configure.mjs --kit-only
+          if (-not (Test-Path "$HOME\.config\opencode\skills\precise-edits\SKILL.md")) { throw 'kit missing' }
+          opencode --version
+      - name: setup UI answers
+        shell: pwsh
+        run: |
+          $env:OMNI_KIT_UI_TOKEN = 'ci'
+          Start-Process -NoNewWindow node -ArgumentList 'ui/server.mjs', '--no-open'
+          Start-Sleep 5
+          $s = Invoke-RestMethod -TimeoutSec 60 -Headers @{ 'X-Kit-Token' = 'ci' } http://127.0.0.1:20140/api/status
+          $s | ConvertTo-Json -Depth 5
+          if (-not $s.omniroute.up) { throw 'OmniRoute not up' }

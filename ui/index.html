@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free AI coding setup</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --accent: #2f6fed; --accent-text: #fff; --ok: #1a7f4b; --ok-bg: #e5f5ec; --warn: #9a6200; --warn-bg: #fdf3dc;
+    --bad: #b42318; --bad-bg: #fde8e6; --code: #f0f2f5; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a20; --text: #e6e8eb; --muted: #9aa3ad; --line: #2a2f37;
+      --accent: #5b8cff; --accent-text: #0b0d10; --ok: #4cc38a; --ok-bg: #12291e; --warn: #e5a83b; --warn-bg: #2b2210;
+      --bad: #ff7b6e; --bad-bg: #321613; --code: #1f232a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: 13px; font-weight: 600; }
+  p.lead { color: var(--muted); margin: 0 0 24px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; background: var(--card); border: 1px solid var(--line); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); } .dot.warn { background: var(--warn); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .provider { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .provider:first-of-type { border-top: 0; }
+  .provider .name { font-weight: 600; }
+  .provider .sub { font-size: 12px; color: var(--muted); }
+  input[type=password], input[type=text] { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button:disabled { opacity: .55; cursor: default; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--code); color: var(--muted); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); } .badge.warn { background: var(--warn-bg); color: var(--warn); } .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  a { color: var(--accent); }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  code { background: var(--code); padding: 1px 6px; border-radius: 5px; }
+  .log { margin-top: 14px; max-height: 340px; overflow: auto; background: var(--code); border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.6; }
+  .log:empty { display: none; }
+  .log .step { color: var(--accent); font-weight: 600; margin-top: 4px; }
+  .log .ok { color: var(--ok); } .log .warn { color: var(--warn); } .log .fail { color: var(--muted); }
+  .combos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .combos { grid-template-columns: 1fr; } .provider { grid-template-columns: 1fr; } }
+  ol.models { margin: 6px 0 0; padding-left: 22px; } ol.models li { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; font-size: 14px; } .kv div:nth-child(odd) { color: var(--muted); }
+  .switch { display: flex; gap: 12px; align-items: flex-start; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
+  .switch input { margin-top: 4px; width: 18px; height: 18px; }
+  .banner { padding: 12px 14px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); margin-bottom: 16px; display: none; }
+  .done { padding: 14px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); margin-top: 14px; display: none; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Free AI coding setup</h1>
+  <p class="lead">OmniRoute routes OpenCode to free models, with automatic fallback when one is down or rate-limited.</p>
+
+  <div class="chips" id="chips"></div>
+  <div class="banner" id="banner"></div>
+
+  <section class="card" id="omni-card" style="display:none">
+    <h2>OmniRoute is not running</h2>
+    <p class="hint">It needs to run in the background for OpenCode to reach the models.</p>
+    <button class="primary" id="start-omni">Start OmniRoute</button>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">1</span>Free provider keys</h2>
+    <p class="hint">Both are free and take a minute to create. Keys are stored by OmniRoute on this computer only.</p>
+    <div id="providers"></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">2</span>Test models and build combos</h2>
+    <p class="hint">Every candidate model gets a real tool-calling test. Only the ones that pass go into the combos, in order of preference. Run this again whenever models start failing.</p>
+    <div class="row">
+      <button class="primary" id="run">Test models &amp; set up OpenCode</button>
+      <label class="row" style="gap:6px"><input type="checkbox" id="kit" checked> also install skills, agents and rules</label>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="done" id="done">Done. Open a terminal in any project folder and run <code>opencode</code>.</div>
+  </section>
+
+  <section class="card">
+    <h2><span class="num">3</span>Current combos</h2>
+    <p class="hint">Priority order: OpenCode stays on the first model and only falls back when it errors or hits a limit.</p>
+    <div class="combos" id="combos"></div>
+  </section>
+
+  <section class="card">
+    <h2>OpenCode</h2>
+    <div class="kv" id="oc"></div>
+    <div class="switch">
+      <div style="flex:1">
+        <strong>Skills, agents and rules</strong>
+        <div class="hint" style="margin:2px 0 8px" id="kit-status"></div>
+        <div class="hint" style="margin:0">Short playbooks that help free models edit precisely, verify their work and spend fewer tokens, plus <code>@scout</code> and <code>@reviewer</code> agents and <code>/verify</code>, <code>/review</code> commands.</div>
+      </div>
+      <button id="install-kit">Install / update</button>
+    </div>
+    <label class="switch" id="ts-row">
+      <input type="checkbox" id="token-saver">
+      <div>
+        <strong>Token saver</strong> <span class="badge">optional</span>
+        <div class="hint" style="margin:2px 0 0">Compresses long tool output (build logs, test runs, listings) before it reaches the model, so free-tier limits last longer. File reads are left intact. Turn it off if the model seems to miss details in command output.</div>
+      </div>
+    </label>
+  </section>
+
+  <p class="hint">OmniRoute dashboard: <a id="dash" href="#" target="_blank" rel="noopener">open</a></p>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// The token comes in the URL fragment (#t=...) of the link the setup script opens; keep it for reloads.
+const TOKEN = (() => {
+  const m = /[#&]t=([\w-]+)/.exec(location.hash);
+  if (m) { sessionStorage.setItem("kitToken", m[1]); history.replaceState(null, "", location.pathname); }
+  return sessionStorage.getItem("kitToken") || "";
+})();
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) n.append(kid);
+  return n;
+};
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Kit-Token": TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2600); }
+function chip(label, state) { return el("span", { class: "chip" }, el("span", { class: "dot " + state }), label); }
+
+let S = null;
+async function refresh() {
+  if (!TOKEN) { $("banner").textContent = "Open this page with the link printed in the terminal (it contains an access token)."; $("banner").style.display = "block"; return; }
+  try { S = await api("/api/status"); } catch (e) { $("banner").textContent = "Cannot reach the setup UI server: " + e.message; $("banner").style.display = "block"; return; }
+  $("banner").style.display = "none";
+  const t = S.tools;
+  $("chips").replaceChildren(
+    chip("Node " + t.node, t.nodeOk ? "ok" : "bad"),
+    chip("OmniRoute " + (t.omniroute || "not installed") + (S.omniroute.up ? " · running" : " · stopped"), S.omniroute.up ? "ok" : "bad"),
+    chip(t.opencode ? t.opencode.replace(/^opencode\s*/i, "OpenCode ") : "OpenCode not installed", t.opencode ? "ok" : "bad"),
+  );
+  $("omni-card").style.display = S.omniroute.up ? "none" : "block";
+  $("dash").href = S.omniroute.dashboard; $("dash").textContent = S.omniroute.dashboard;
+
+  $("providers").replaceChildren(...S.providers.map((p) => {
+    const c = p.connections[0];
+    const working = p.connections.some((x) => x.testStatus === "active");
+    const state = !c ? ["not connected", ""] : working ? ["connected", "ok"] : [c.testStatus || "error", "bad"];
+    const input = el("input", { type: "password", placeholder: c ? "Paste a new key to replace the saved one" : "Paste your " + p.label + " key", autocomplete: "off", spellcheck: "false" });
+    const btn = el("button", { text: "Save & test", onclick: async () => {
+      if (!input.value.trim()) return toast("Paste a key first");
+      btn.disabled = true; btn.textContent = "Testing…";
+      try { const r = await api("/api/provider", { provider: p.id, key: input.value.trim() }); input.value = ""; toast(r.valid ? p.label + ": key works" : p.label + ": key rejected (" + r.error + ")"); }
+      catch (e) { toast(e.message); }
+      btn.disabled = false; btn.textContent = "Save & test"; refresh();
+    }});
+    return el("div", { class: "provider" },
+      el("div", {}, el("div", { class: "name", text: p.label }), el("div", { class: "sub" }, el("a", { href: p.url, target: "_blank", rel: "noopener", text: "Get a free key ↗" }))),
+      el("div", {}, input),
+      el("div", { class: "row" }, el("span", { class: "badge " + state[1], text: state[0] }), btn));
+  }));
+
+  const comboCard = (name, desc) => {
+    const c = S.combos.find((x) => x.name === name);
+    return el("div", {}, el("strong", { text: name }), el("div", { class: "hint", style: "margin:0", text: desc }),
+      c ? el("ol", { class: "models" }, c.models.map((m) => el("li", { text: m }))) : el("div", { class: "badge warn", text: "not created yet" }));
+  };
+  $("combos").replaceChildren(comboCard("free-code", "Main model for coding"), comboCard("free-fast", "Small tasks: titles, summaries"));
+
+  const oc = S.opencode;
+  $("oc").replaceChildren(
+    el("div", { text: "Config file" }), el("div", { class: "mono", text: oc.path }),
+    el("div", { text: "Default model" }), el("div", { class: "mono", text: oc.model || "—" }),
+    el("div", { text: "Small model" }), el("div", { class: "mono", text: oc.smallModel || "—" }),
+  );
+  $("kit-status").textContent = S.kit.installed === S.kit.total ? `Installed and up to date (${S.kit.total} files in ${S.kit.dest})` : `${S.kit.installed} of ${S.kit.total} files installed or current`;
+  $("ts-row").style.display = S.tokenSaver.available ? "flex" : "none";
+  $("token-saver").checked = S.tokenSaver.enabled;
+}
+
+function renderLog(job) {
+  const box = $("log");
+  box.replaceChildren(...job.log.map((l) => el("div", { class: l.level, text: (l.level === "step" ? "▸ " : l.level === "ok" ? "✓ " : l.level === "warn" ? "! " : l.level === "fail" ? "✗ " : "") + l.msg })));
+  box.scrollTop = box.scrollHeight;
+}
+async function pollJob() {
+  const job = await api("/api/job");
+  renderLog(job);
+  if (job.running) return setTimeout(pollJob, 900);
+  $("run").disabled = false; $("run").textContent = "Test models & set up OpenCode";
+  $("done").style.display = job.result && !job.error ? "block" : "none";
+  refresh();
+}
+
+$("run").onclick = async () => {
+  $("run").disabled = true; $("run").textContent = "Working…"; $("done").style.display = "none";
+  try { await api("/api/setup", { kit: $("kit").checked }); pollJob(); }
+  catch (e) { toast(e.message); $("run").disabled = false; $("run").textContent = "Test models & set up OpenCode"; }
+};
+$("install-kit").onclick = async () => {
+  try { const r = await api("/api/kit", {}); toast(`Installed ${r.written.length} files`); refresh(); } catch (e) { toast(e.message); }
+};
+$("token-saver").onchange = async (e) => {
+  try { const r = await api("/api/token-saver", { enabled: e.target.checked }); toast("Token saver " + (r.enabled ? "on" : "off")); } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+};
+$("start-omni").onclick = async () => {
+  $("start-omni").disabled = true; $("start-omni").textContent = "Starting…";
+  try { const r = await api("/api/start-omniroute", {}); toast(r.up || r.alreadyUp ? "OmniRoute is running" : "Still starting, refresh in a moment"); } catch (e) { toast(e.message); }
+  $("start-omni").disabled = false; $("start-omni").textContent = "Start OmniRoute"; refresh();
+};
+
+refresh();
+if (TOKEN) api("/api/job").then((j) => { if (j.running) { $("run").disabled = true; $("run").textContent = "Working…"; pollJob(); } else if (j.log.length) renderLog(j); });
+</script>
+</body>
+</html>

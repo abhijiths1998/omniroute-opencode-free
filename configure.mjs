@@ -2,7 +2,12 @@
 // Terminal front end. The web UI (ui/server.mjs) runs the same steps from lib/core.mjs.
 //
 //   node configure.mjs              ask for keys, test models, build combos, write OpenCode config, install skills
-//   node configure.mjs --yes        no prompts: keys from NVIDIA_API_KEY / OPENROUTER_API_KEY or keep saved ones
+//   node configure.mjs --yes        no prompts: keys come from the environment (missing ones are created empty)
+//
+// API keys (the only manual step): for each provider variable (NVIDIA_API_KEY, OPENROUTER_API_KEY,
+// CEREBRAS_API_KEY), a value already in the environment is used as is. Otherwise you are asked once;
+// an answer is saved as a user environment variable. An empty answer creates the variable empty
+// (if it doesn't exist yet), so you can fill it in later and re-run setup.
 //   node configure.mjs --no-kit     skip installing skills/agents/rules
 //   node configure.mjs --kit-only   only (re)install skills/agents/rules
 //   node configure.mjs --port 20128 OmniRoute port
@@ -10,6 +15,7 @@
 
 import readline from "node:readline";
 import { createCore, PROVIDERS, DEFAULT_PORT } from "./lib/core.mjs";
+import { persistEnv, envDefined } from "./lib/envvars.mjs";
 
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
@@ -31,19 +37,73 @@ const printers = {
 };
 const log = (level, msg) => (printers[level] || console.log)(msg);
 
+// One readline for all prompts: separate interfaces drop lines that were typed ahead, and
+// a closed stdin (Ctrl+D, piped input running out) must answer "" instead of hanging.
+let rl = null;
+let masking = null;
 function askHidden(question) {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  if (!rl) {
+    rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     rl._writeToOutput = (s) => {
-      if (s.includes(question)) rl.output.write(s);
+      if (!masking || s.includes(masking)) rl.output.write(s);
       else if (/[\r\n]/.test(s)) rl.output.write("\n");
       else rl.output.write("*".repeat(s.length));
     };
+  }
+  return new Promise((resolve) => {
+    if (rl.closed) return resolve("");
+    const onClose = () => resolve("");
+    rl.once("close", onClose);
+    masking = question;
     rl.question(question, (a) => {
-      rl.close();
+      rl.off("close", onClose);
+      masking = null;
       resolve(a.trim());
     });
   });
+}
+function closePrompts() {
+  if (rl && !rl.closed) rl.close();
+}
+
+/** Env var set → use it. Else ask once; save the answer, or create the variable empty. */
+async function collectKeys(core) {
+  const keys = {};
+  let existing = new Set();
+  try {
+    if (await core.health(3000)) existing = new Set((await core.listConnections()).map((x) => x.provider));
+  } catch {}
+  log("step", `API keys (free tiers)${ASSUME_YES ? "" : "; input is hidden"}`);
+  for (const p of PROVIDERS) {
+    const cur = (process.env[p.env] || "").trim();
+    if (cur) {
+      keys[p.id] = cur;
+      log("ok", `${p.env}: using the value from your environment`);
+      continue;
+    }
+    let answer = "";
+    if (!ASSUME_YES) {
+      console.log(`  ${p.label}${p.optional ? " (optional)" : ""}: free key at ${p.url}`);
+      const keep = existing.has(p.id) ? ", OmniRoute keeps the key it already has" : "";
+      answer = await askHidden(`  ${p.env} (Enter to skip${keep}): `);
+    }
+    try {
+      if (answer) {
+        const { where } = persistEnv(p.env, answer);
+        keys[p.id] = answer;
+        log("ok", `${p.env} saved for future sessions: ${where.join(", ")}`);
+      } else if (!envDefined(p.env)) {
+        const { where } = persistEnv(p.env, "");
+        log("warn", `${p.env}: no key given; created it empty (${where[0]}). Fill it in and run setup again to use ${p.label}.`);
+      } else {
+        log("warn", `${p.env}: empty, skipped`);
+      }
+    } catch (e) {
+      log("warn", `${p.env}: could not save it as an environment variable (${e.message}); using it for this run only`);
+      if (answer) keys[p.id] = answer;
+    }
+  }
+  return keys;
 }
 
 async function main() {
@@ -55,17 +115,8 @@ async function main() {
     return;
   }
 
-  const keys = {};
-  for (const p of PROVIDERS) keys[p.id] = process.env[p.env] || "";
-  if (!ASSUME_YES && (await core.health())) {
-    const existing = new Set((await core.listConnections()).map((x) => x.provider));
-    log("step", "Provider keys (free tiers); input is hidden");
-    for (const p of PROVIDERS) {
-      if (keys[p.id]) continue;
-      console.log(`  ${p.label}: get a key at ${p.url}`);
-      keys[p.id] = await askHidden(`  ${p.label} API key (${existing.has(p.id) ? "Enter to keep the saved key" : "Enter to skip"}): `);
-    }
-  }
+  const keys = await collectKeys(core);
+  closePrompts();
 
   await core.runSetup({ keys, kit: !flag("--no-kit"), log });
   console.log(`\n${c("32", "Done.")} Run ${c("1", "opencode")} in any project folder. Dashboard: ${core.base}`);

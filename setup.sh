@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# OmniRoute + OpenCode, free models only: one-shot setup for Linux.
-#   bash setup.sh            install what's missing, start OmniRoute, then open the setup UI
-#                            (falls back to terminal prompts when there is no desktop)
-#   bash setup.sh --cli      finish in the terminal instead of the browser UI
+# OmniRoute + OpenCode, free models only: one-shot setup for Linux and macOS.
+#   bash setup.sh            install what's missing, start OmniRoute, ask for API keys in the
+#                            terminal, test models, write the OpenCode config and install the kit
+#   bash setup.sh --ui       use the browser setup page instead of terminal prompts
 #   bash setup.sh --update   also update OmniRoute and OpenCode to the latest versions
+# API keys: a variable already in your environment is used; otherwise you're asked once and the
+# answer is saved as a user environment variable (an empty answer creates it empty).
 # Safe to re-run: it keeps working provider keys, re-tests models and rebuilds the combos.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT="${OMNIROUTE_PORT:-20128}"
-UPDATE=0; MODE=auto
+UPDATE=0; MODE=cli
 for a in "$@"; do
   case "$a" in
     --update) UPDATE=1 ;;
-    --cli) MODE=cli ;;
+    --cli) MODE=cli ;;   # default; kept for old instructions
     --ui) MODE=ui ;;
     *) echo "unknown option: $a (use --update, --cli, --ui)"; exit 2 ;;
   esac
@@ -109,14 +111,9 @@ healthy && ok "OmniRoute is answering" || echo "  ! OmniRoute is still starting;
 
 # ---------- 5. Providers, combos, OpenCode config ----------
 [[ "${SETUP_SKIP_CONFIGURE:-}" == 1 ]] && { ok "install finished (configure skipped)"; exit 0; }
-if [[ "$MODE" == auto ]]; then
-  if [[ -n "${SSH_CONNECTION:-}" ]]; then MODE=cli          # remote shell: no browser here
-  elif [[ "$(uname)" == Darwin || -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then MODE=ui
-  else MODE=cli; fi
-fi
 if [[ "$MODE" == ui ]]; then
   say "Opening the setup UI in your browser (Ctrl+C here when you are done)"
   exec node "$DIR/ui/server.mjs" --omniroute-port "$PORT"
 fi
 node "$DIR/configure.mjs" --port "$PORT"
-echo "Open a new terminal (so PATH updates apply), cd into a project and run: opencode"
+echo "Open a new terminal (so PATH and API key variables apply), cd into a project and run: opencode"

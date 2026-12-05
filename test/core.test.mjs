@@ -57,6 +57,20 @@ test("mergeOpencodeConfig sets provider and defaults, keeps other settings", () 
   assert.equal(out.provider.omniroute.models["nvidia/x-vl"].attachment, true);
   assert.equal(out.provider.omniroute.models["nvidia/a"].tool_call, true);
   assert.equal(before.model, "other/x", "input must not be mutated");
+  assert.equal(out.default_agent, "engineer", "the kit's engineer agent becomes the default");
+});
+
+test("mergeOpencodeConfig keeps a default agent the user chose", () => {
+  const out = mergeOpencodeConfig({ default_agent: "build" }, { base: "http://x", key: "k", code: ["a/b"], fast: [] });
+  assert.equal(out.default_agent, "build");
+});
+
+test("every provider has an env var name and a key URL", async () => {
+  const { PROVIDERS } = await import("../lib/core.mjs");
+  for (const p of PROVIDERS) {
+    assert.match(p.env, /^[A-Z][A-Z0-9_]*_API_KEY$/);
+    assert.match(p.url, /^https:\/\//);
+  }
 });
 
 test("upsertMarkedBlock appends once and replaces on re-run", () => {

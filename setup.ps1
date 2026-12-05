@@ -1,10 +1,13 @@
 # OmniRoute + OpenCode, free models only: one-shot setup for Windows 10/11.
 # Easiest: double-click setup.cmd. Or from PowerShell:
-#   powershell -ExecutionPolicy Bypass -File setup.ps1            install, start, open the setup UI
-#   powershell -ExecutionPolicy Bypass -File setup.ps1 -Cli       finish in the terminal instead
+#   powershell -ExecutionPolicy Bypass -File setup.ps1            install, start, ask for API keys here,
+#                                                                 test models, configure OpenCode + kit
+#   powershell -ExecutionPolicy Bypass -File setup.ps1 -Ui        use the browser setup page instead
 #   powershell -ExecutionPolicy Bypass -File setup.ps1 -Update    also update OmniRoute + OpenCode
+# API keys: a variable already in your environment is used; otherwise you're asked once and the
+# answer is saved as a user environment variable (an empty answer creates it empty).
 # Safe to re-run: it keeps working provider keys, re-tests models and rebuilds the combos.
-param([switch]$Update, [switch]$Cli)
+param([switch]$Update, [switch]$Cli, [switch]$Ui)   # -Cli is the default now; kept for old instructions
 $ErrorActionPreference = 'Stop'
 $Port = if ($env:OMNIROUTE_PORT) { $env:OMNIROUTE_PORT } else { '20128' }
 
@@ -81,10 +84,10 @@ if (Test-Healthy) { Ok 'OmniRoute is answering' } else { Write-Host '  ! OmniRou
 
 # ---------- 5. Providers, combos, OpenCode config ----------
 if ($env:SETUP_SKIP_CONFIGURE -eq '1') { Ok 'install finished (configure skipped)'; exit 0 }
-if ($Cli) {
-  node "$PSScriptRoot\configure.mjs" --port $Port; Check 'configure'
-  Write-Host 'Open a new terminal, cd into a project and run: opencode'
-} else {
+if ($Ui) {
   Say 'Opening the setup UI in your browser (close this window when you are done)'
   node "$PSScriptRoot\ui\server.mjs" --omniroute-port $Port
+} else {
+  node "$PSScriptRoot\configure.mjs" --port $Port; Check 'configure'
+  Write-Host 'Open a new terminal (so PATH and API key variables apply), cd into a project and run: opencode'
 }

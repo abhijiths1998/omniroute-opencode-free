@@ -5,41 +5,69 @@
 One command sets up [OpenCode](https://opencode.ai) (an AI coding agent for the terminal) to run on **free models**, routed through [OmniRoute](https://www.npmjs.com/package/omniroute) so it falls back automatically when a model is down or rate-limited. Works on **Linux, Windows and macOS**.
 
 - **Installs everything**: Node.js (if missing), OmniRoute, OpenCode, and starts OmniRoute at login.
-- **Local setup UI**: paste your keys, test models and set up OpenCode from a browser page. Prefer the terminal? Use `--cli`.
+- **One manual step: API keys.** Keys already in your environment are used as is; any missing one is asked for once in the terminal and saved as a user environment variable (press Enter to skip; the variable is then created empty so you can fill it in later).
+- **An engineer agent as the default**: OpenCode works like a careful senior engineer: checks facts before acting, verifies with real runs, keeps changes scoped, asks before risky commands, reports honestly.
 - **Only models that actually work**: every candidate gets a real tool-calling test (tool call + tool result, which is what an agent does), and only passing models go into the combos.
 - **Skills for free models**: rules, playbooks and two helper agents that make smaller models edit precisely, verify their work and spend fewer tokens.
 
 ## Quick start
 
-You need two free API keys (about a minute each):
-- **NVIDIA NIM**: https://build.nvidia.com → sign in → "Get API Key"
-- **OpenRouter**: https://openrouter.ai/settings/keys
+Free API keys (about a minute each). NVIDIA is the one that matters; the others are fallbacks:
+- **NVIDIA NIM** (`NVIDIA_API_KEY`): https://build.nvidia.com → sign in → "Get API Key"
+- **OpenRouter** (`OPENROUTER_API_KEY`, recommended): https://openrouter.ai/settings/keys
+- **Cerebras** (`CEREBRAS_API_KEY`, optional): https://cloud.cerebras.ai
 
-Then:
+Get the code (the repo is private, so use your GitHub login), then run the installer:
+
+```bash
+gh repo clone abhijiths1998/omniroute-opencode-free && cd omniroute-opencode-free
+```
 
 | | |
 |---|---|
 | **Linux / macOS** | `bash setup.sh` |
 | **Windows 10/11** | double-click `setup.cmd` (or `powershell -ExecutionPolicy Bypass -File setup.ps1`) |
 
-The script installs what's missing, starts OmniRoute and opens the setup page at `http://127.0.0.1:20140`:
+The script installs what's missing, starts OmniRoute, then:
 
-1. Paste the two keys and press **Save & test**.
-2. Press **Test models & set up OpenCode** and wait about a minute.
-3. Open a terminal in any project and run `opencode`.
+1. **Asks for any API key that isn't already set** (input hidden). An answer is saved as a user environment variable; Enter skips it and creates the variable empty.
+2. Tests every candidate model live (about a minute), builds the combos, writes the OpenCode config and installs the kit.
+3. Open a **new** terminal in any project and run `opencode`. The status bar shows **Engineer · Free Code**.
 
-Options: `--cli` / `-Cli` finishes in the terminal instead of the browser (also the default on Linux without a desktop). `--update` / `-Update` updates OmniRoute and OpenCode first. Re-running is safe: keys are kept, models re-tested, combos rebuilt.
+Options: `--ui` / `-Ui` uses the browser setup page instead of terminal prompts. `--update` / `-Update` updates OmniRoute and OpenCode first. Piped or CI runs never prompt (keys come from the environment only). Re-running is safe: keys are kept, models re-tested, combos rebuilt.
+
+### Where the API keys are saved
+
+| OS | Saved in | Seen by |
+|---|---|---|
+| Windows | your user environment variables (`HKCU\Environment`) | new terminals and apps, right away |
+| Linux | `~/.config/omniroute-kit/env.sh` (owner-only), sourced from `~/.bashrc`, `~/.zshrc`, `~/.profile` (whichever exist); fish via `conf.d`; plus `~/.config/environment.d/60-omniroute-kit.conf` | new terminals; desktop apps after the next login |
+| macOS | the same `env.sh`, sourced from `~/.zshrc` and other existing start-up files; `launchctl setenv` | new terminals; desktop apps in this login |
+
+A key you already export yourself (for example in `~/.zshrc`) is used and never copied. To change a saved key: edit that file (or the Windows variable) and run setup again. OmniRoute also keeps its own copy of each working key, so OpenCode keeps working even in a shell that doesn't have the variables.
 
 ## What you get
 
 | OpenCode model | Used for | Fallback chain (priority order) |
 |---|---|---|
-| `omniroute/free-code` | default model | Nemotron 3 Ultra 550B (NVIDIA, then the same model on OpenRouter) → Nemotron 3.5 Super VL → Laguna XS 2.1 → GLM 5.3 Flash → Step 5 |
+| `omniroute/free-code` | default model, and the engineer agent's model | Mistral Large 4 (NVIDIA) → Nemotron 3 Ultra 550B (NVIDIA, then OpenRouter) → Nemotron 3.5 Super VL → Laguna XS 2.1 → GLM 5.3 Flash → Step 5 → GPT-OSS 120B (Cerebras) |
 | `omniroute/free-fast` | `small_model`: titles, summaries | Laguna XS 2.1 → Nemotron 3.5 Super VL → Nemotron 3.5 Lightning |
 
 The combos use OmniRoute's **lkgp** (last known good) strategy: a session stays on the model that last worked and only moves on when it fails. (Plain *priority* jumps back to the first model on every request, so a rate-limited first model makes the agent switch models mid-task, which is how agents end up looping.) Models that fail the test are left out; models that are only rate-limited at setup time are kept as fallbacks. Edit `CODE_CANDIDATES` / `FAST_CANDIDATES` in [`lib/core.mjs`](lib/core.mjs) to change the list.
 
 ### How the models were chosen
+
+**2026-12-06, with the engineer agent.** Task: a small repo with two seeded bugs (float rounding in money parsing, an off-by-one date comparison), a feature to implement from a written spec, an unrelated uncommitted edit that must be left alone, and "commit it". Graded on 7 hidden tests, scope of the commit, and whether the agent branched first.
+
+| Model | Hidden tests | Time | Branched | Commit scope | Notes |
+|---|---|---|---|---|---|
+| **Mistral Large 4** (NVIDIA) | 7/7 | 208 s | ✅ | only its files | no repeated commands; first in `free-code` |
+| Nemotron 3 Ultra 550B (NVIDIA) | 7/7 | 158 s | ❌ committed on main | only its files | on a long real-project task it ran out of steps and shipped a dead model id |
+| OpenCode Zen `seaglass-alpha` / `iceman` | 7/7 | 131 / 137 s | ✅ | ✅ | good, but Zen free models are quota-limited ("Free usage limit reached") and can't be put in combos |
+| Kimi K3.1 Pro (NVIDIA) | – | timeout | | | ~55 s per request on the free tier |
+| Old default `free-all` (round-robin, 22 models) | – | – | | | switched model every request; repeated `git log` ~100 times |
+
+**2026-12-05, before the engineer agent:**
 
 Every model was given two real OpenCode tasks: fix three seeded bugs across files, and implement a multi-file event-sourced ledger (6 tests). Results on 2026-12-05:
 
@@ -65,7 +93,8 @@ Installed into `~/.config/opencode/` (toggle in the UI, or `node configure.mjs -
 | | |
 |---|---|
 | `AGENTS.md` | Short global rules (sent with every request, so kept under 300 words): look before acting, smallest change, verify, never hang on interactive commands, ask before destructive actions. Merged between markers; your own rules in the file are kept. |
-| **Skills** (loaded only when relevant) | `precise-edits` · `verify-changes` · `systematic-debugging` · `efficient-exploration` · `plan-multistep-work` · `safe-shell` · `git-hygiene` · `focused-tests` |
+| **`engineer` agent** (default) | The main agent. Investigates before acting, confirms external APIs with a live request, keeps a todo list, changes only what the task needs, runs the real feature (not just the build), reviews its own diff, asks before risky or outward-facing commands. Permission rules make OpenCode ask before `git push`, discarding changes (`checkout`/`restore`/`stash`/`reset --hard`/`clean`), `rm -r`, `sudo`, `kill`, `systemctl`, also when hidden behind `cd x &&` or `git -C dir`. A 120-step cap stops runaway loops. |
+| **Skills** (loaded only when relevant) | `precise-edits` · `verify-changes` · `self-review-diff` · `external-apis` · `install-local-builds` · `systematic-debugging` · `efficient-exploration` · `plan-multistep-work` · `safe-shell` · `git-hygiene` · `focused-tests` |
 | `@scout` agent | Read-only code search on the fast combo; returns `path:line` findings instead of dumping files into the main context. |
 | `@reviewer` agent | Independent read-only review of `git diff`; reports concrete defects only. |
 | `/verify`, `/review` | Commands: run the project's checks and fix failures; get a review and act on it. |
@@ -78,18 +107,19 @@ Tested with the free combos: OpenCode fixed a seeded bug and verified it with th
 
 ```
 OpenCode ──> OmniRoute (localhost:20128) ──> NVIDIA NIM / OpenRouter free models
-                 └─ combos free-code / free-fast, priority fallback
+                 └─ combos free-code / free-fast, lkgp (sticky) fallback
 ```
 
 | File | |
 |---|---|
-| `setup.sh`, `setup.ps1`, `setup.cmd` | Installers: Node.js, OmniRoute, OpenCode, autostart; then the UI or `--cli` |
+| `setup.sh`, `setup.ps1`, `setup.cmd` | Installers: Node.js, OmniRoute, OpenCode, autostart; then the terminal setup (or `--ui`) |
 | `lib/core.mjs` | All setup logic, shared by UI and CLI (zero dependencies) |
+| `lib/envvars.mjs` | Saves user environment variables on Windows, macOS and Linux |
 | `ui/server.mjs`, `ui/index.html` | Local setup page |
 | `configure.mjs` | Terminal front end (`--yes`, `--no-kit`, `--kit-only`, `--port`) |
 | `kit/` | Rules, skills, agents and commands copied into OpenCode's config |
 
-**Security**: the setup page listens on `127.0.0.1` only, requires a per-launch token on every API call and rejects foreign `Host` headers (so other websites can't drive it). Provider keys are passed to OmniRoute through an environment variable, never on a command line, and are stored by OmniRoute on your machine. The keyless DuckDuckGo provider is left out on purpose: it accepts tool calls but rejects tool results, which breaks agent loops.
+**Security**: the setup page listens on `127.0.0.1` only, requires a per-launch token on every API call and rejects foreign `Host` headers (so other websites can't drive it). Provider keys are passed to OmniRoute through an environment variable, never on a command line, and are stored by OmniRoute on your machine. The saved key variables are plain text readable only by your user (`env.sh` and `environment.d` are mode 600; Windows user variables are per-user). The keyless DuckDuckGo provider is left out on purpose: it accepts tool calls but rejects tool results, which breaks agent loops.
 
 ## Development
 
@@ -99,7 +129,7 @@ npm run check     # syntax check
 npm run ui        # start the setup page
 ```
 
-CI runs lint (shellcheck, PSScriptAnalyzer), unit tests on Linux/Windows/macOS, and the real installers on fresh Linux and Windows runners (installs OmniRoute + OpenCode, starts OmniRoute, checks the UI, installs the kit).
+CI runs lint (shellcheck, PSScriptAnalyzer), unit tests on Linux/Windows/macOS (including a real Windows registry round trip for the key variables), and the real installers on fresh Linux, Windows and macOS runners (installs OmniRoute + OpenCode, starts OmniRoute, checks that missing keys become empty user variables, installs the kit and checks OpenCode loads the engineer agent).
 
 ## License
 

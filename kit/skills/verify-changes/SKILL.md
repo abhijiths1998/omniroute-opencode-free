@@ -19,6 +19,15 @@ A change is done when the project's checks pass, not when the code looks right.
 - Use non-interactive, non-watch modes: `CI=1`, `--run` (vitest), `--watchAll=false` (jest), `--no-pager`.
 - Long output: look at the summary and the first failure, not all of it.
 
+## Exercise the feature itself
+Tests and a clean build only prove the code compiles. Also run what the user asked for:
+- A CLI or script: run it with a realistic input and show the output.
+- A call to an outside service: make one real call through your code (see external-apis).
+- A setting or form: check the value is actually saved (read the config file / database row) and read back on restart.
+- Several implementations of the same thing (shell + app, Linux + Windows paths): run each one.
+- A failure path you added (bad key, missing file): trigger it once and check the message is useful.
+If you can't exercise it (needs hardware, an account, a GUI click), say exactly what is untested.
+
 ## Report
 - Say exactly what you ran and the result: "ran `npm test -- src/date.test.ts`: 12 passed".
 - If something fails, show the first error and either fix it or say it is unrelated, with evidence (it fails on the unchanged code too).

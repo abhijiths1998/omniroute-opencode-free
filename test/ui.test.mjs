@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { join } from "node:path";
-import { ROOT } from "../lib/core.mjs";
+import { ROOT, PROVIDERS } from "../lib/core.mjs";
 
 const PORT = 20000 + Math.floor(Math.random() * 900) + 50;
 const TOKEN = "test-token-123";
@@ -59,7 +59,7 @@ test("status works with OmniRoute down", { timeout: 30000 }, async () => {
   assert.equal(r.status, 200);
   const s = JSON.parse(r.body);
   assert.equal(s.omniroute.up, false);
-  assert.equal(s.providers.length, 2);
+  assert.equal(s.providers.length, PROVIDERS.length);
   assert.ok(s.kit.total > 0);
 });
 

@@ -31,7 +31,7 @@ for (const rel of files.filter((f) => f.startsWith("agents/"))) {
   test(`agent ${rel}`, () => {
     const fm = readFrontmatter(read(rel));
     assert.ok(fm?.description, "has description");
-    assert.equal(fm.mode, "subagent");
+    assert.match(fm.mode, /^(subagent|primary)$/);
     assert.match(fm.model, /^omniroute\/free-(code|fast)$/, "uses a free combo");
   });
 }
@@ -41,6 +41,16 @@ for (const rel of files.filter((f) => f.startsWith("commands/"))) {
     assert.ok(readFrontmatter(read(rel))?.description, "has description");
   });
 }
+
+test("the engineer agent is a primary agent with safety rules for chained commands", () => {
+  const text = read("agents/engineer.md");
+  const fm = readFrontmatter(text);
+  assert.equal(fm.mode, "primary");
+  assert.match(fm.steps, /^\d+$/, "a step cap stops runaway loops");
+  // OpenCode matches permission patterns against the whole command: a leading * catches "cd x && ...".
+  for (const p of ['"*git *push*": ask', '"*git *checkout*": ask', '"*git *restore*": ask', '"*rm -rf*": ask', '"*git *checkout -b *": allow'])
+    assert.ok(text.includes(p), p);
+});
 
 test("AGENTS.md stays small (it is sent with every request)", () => {
   const words = read("AGENTS.md").split(/\s+/).length;

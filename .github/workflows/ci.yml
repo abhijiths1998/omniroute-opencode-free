@@ -80,6 +80,13 @@ jobs:
           test "$code" = 1
           grep -q "key created" out.txt
           grep -q "No free model passed" out.txt
+      - name: missing API keys were created as empty user variables
+        run: |
+          f="$HOME/.config/omniroute-kit/env.sh"
+          cat "$f"
+          for v in NVIDIA_API_KEY OPENROUTER_API_KEY CEREBRAS_API_KEY; do grep -q "^export $v=''$" "$f"; done
+          grep -q omniroute-kit ~/.bashrc
+          bash -ic 'test "${NVIDIA_API_KEY+set}" = set' </dev/null
       - name: kit installs and OpenCode loads the agents
         run: |
           export PATH="$HOME/.opencode/bin:$PATH"
@@ -91,6 +98,7 @@ jobs:
           # OpenCode 2.x has "debug agents"; 1.x has "debug agent <name>" and "debug skill".
           { opencode debug agents 2>/dev/null || opencode debug agent scout; } | tee agents.txt
           grep -q scout agents.txt
+          grep -q engineer agents.txt
           grep -qi "omniroute/free-fast\|free-fast" agents.txt
           if opencode debug skill > skills.txt 2>/dev/null; then cat skills.txt; grep -q precise-edits skills.txt; fi
       - name: setup UI answers
@@ -131,6 +139,10 @@ jobs:
           if ($code -ne 1) { throw "expected exit 1, got $code" }
           if ($out -notmatch 'key created') { throw 'API key was not created' }
           if ($out -notmatch 'No free model passed') { throw 'unexpected failure' }
+          foreach ($v in 'NVIDIA_API_KEY','OPENROUTER_API_KEY','CEREBRAS_API_KEY') {
+            reg query HKCU\Environment /v $v | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$v was not created in the user environment" }
+          }
           exit 0   # the expected exit 1 from configure would otherwise fail this step
       - name: kit installs
         shell: pwsh
@@ -141,6 +153,7 @@ jobs:
           $a = opencode debug agent scout | Out-String
           Write-Host $a
           if ($a -notmatch 'scout') { throw 'scout agent not loaded' }
+          if (-not (Test-Path "$HOME\.config\opencode\agents\engineer.md")) { throw 'engineer agent missing' }
           exit 0
       - name: setup UI answers
         shell: pwsh
@@ -151,3 +164,39 @@ jobs:
           $s = Invoke-RestMethod -TimeoutSec 60 -Headers @{ 'X-Kit-Token' = 'ci' } http://127.0.0.1:20140/api/status
           $s | ConvertTo-Json -Depth 5
           if (-not $s.omniroute.up) { throw 'OmniRoute not up' }
+
+  install-macos:
+    name: Installer (macOS, real OmniRoute + OpenCode)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated OpenCode config path
+        run: echo "OPENCODE_CONFIG=$RUNNER_TEMP/oc/opencode.json" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: setup.sh (install + start, no configure)
+        run: SETUP_SKIP_CONFIGURE=1 bash setup.sh
+      - name: OmniRoute is healthy
+        run: |
+          for i in $(seq 1 30); do curl -fsS -m 10 http://localhost:20128/api/health && exit 0; sleep 2; done
+          exit 1
+      - name: configure without provider keys fails cleanly and creates empty key variables
+        run: |
+          set +e
+          node configure.mjs --yes 2>&1 | tee out.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" = 1
+          grep -q "No free model passed" out.txt
+          grep -q "^export NVIDIA_API_KEY=''$" "$HOME/.config/omniroute-kit/env.sh"
+          grep -q omniroute-kit ~/.zshrc
+          zsh -ic 'test "${NVIDIA_API_KEY+set}" = set' </dev/null
+      - name: kit installs and OpenCode loads the engineer agent
+        run: |
+          export PATH="$HOME/.opencode/bin:$PATH"
+          node configure.mjs --kit-only
+          cd "$RUNNER_TEMP"
+          { opencode debug agents 2>/dev/null || opencode debug agent engineer; } | tee agents.txt
+          grep -q engineer agents.txt

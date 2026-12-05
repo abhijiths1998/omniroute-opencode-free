@@ -96,7 +96,7 @@ jobs:
           cd "$RUNNER_TEMP"
           opencode --version
           # OpenCode 2.x has "debug agents"; 1.x has "debug agent <name>" and "debug skill".
-          { opencode debug agents 2>/dev/null || opencode debug agent scout; } | tee agents.txt
+          { opencode debug agents 2>/dev/null || { opencode debug agent scout; opencode debug agent engineer; }; } | tee agents.txt
           grep -q scout agents.txt
           grep -q engineer agents.txt
           grep -qi "omniroute/free-fast\|free-fast" agents.txt

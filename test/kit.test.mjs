@@ -32,7 +32,9 @@ for (const rel of files.filter((f) => f.startsWith("agents/"))) {
     const fm = readFrontmatter(read(rel));
     assert.ok(fm?.description, "has description");
     assert.match(fm.mode, /^(subagent|primary)$/);
-    assert.match(fm.model, /^omniroute\/free-(code|fast)$/, "uses a free combo");
+    // The engineer starts on a Zen free model; the model-fallback plugin moves it to omniroute/free-code.
+    const allowed = rel === "agents/engineer.md" ? /^opencode\/big-pickle$/ : /^omniroute\/free-(code|fast)$/;
+    assert.match(fm.model, allowed, "uses a free model or combo");
   });
 }
 
@@ -50,6 +52,18 @@ test("the engineer agent is a primary agent with safety rules for chained comman
   // OpenCode matches permission patterns against the whole command: a leading * catches "cd x && ...".
   for (const p of ['"*git *push*": ask', '"*git *checkout*": ask', '"*git *restore*": ask', '"*rm -rf*": ask', '"*git *checkout -b *": allow'])
     assert.ok(text.includes(p), p);
+});
+
+test("model-fallback plugin: chain ends in the free-code combo and Zen models come first", () => {
+  assert.ok(files.includes("plugins/model-fallback/index.ts"));
+  const src = read("plugins/model-fallback/index.ts");
+  assert.match(src, /import \{ Plugin \} from "@opencode\/plugin"/);
+  const chain = src.match(/\[\s*("opencode\/[^\]]*omniroute\/free-code")\s*,?\s*\]/s);
+  assert.ok(chain, "CHAIN constant");
+  const models = [...chain[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(models[0], readFrontmatter(read("agents/engineer.md")).model, "engineer starts at the head of the chain");
+  assert.equal(models.at(-1), "omniroute/free-code");
+  for (const e of ["provider.free-limit", "provider.quota", "provider.rate-limit"]) assert.ok(src.includes(e), e);
 });
 
 test("AGENTS.md stays small (it is sent with every request)", () => {

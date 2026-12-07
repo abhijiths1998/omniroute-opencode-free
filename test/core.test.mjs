@@ -91,8 +91,8 @@ test("candidate lists never include the keyless DuckDuckGo provider", () => {
 
 // ---------------------------------------------------------------- runSetup with a fake OmniRoute
 
-function fakeOmniroute({ passing = [], providers = [], failCreate = false, failList = false, validKeys = [] } = {}) {
-  const state = { connections: providers.map((p, i) => ({ id: `c${i}`, provider: p, isActive: true, testStatus: "active" })), combos: [], keys: 0, nextId: 0, calls: [] };
+function fakeOmniroute({ passing = [], providers = [], failCreate = false, failList = false, validKeys = [], manual = [], failAdd = false } = {}) {
+  const state = { manual: [...manual], connections: providers.map((p, i) => ({ id: `c${i}`, provider: p, isActive: true, testStatus: "active" })), combos: [], keys: 0, nextId: 0, calls: [] };
   const runCli = async (args, env = {}) => {
     const a = args.slice(args.indexOf("--base-url") + 2).filter((x) => x !== "--output" && x !== "json");
     state.calls.push(a.join(" "));
@@ -111,6 +111,12 @@ function fakeOmniroute({ passing = [], providers = [], failCreate = false, failL
     if (cmd === "api providers post-api-providers-id-test") {
       const c = state.connections.find((x) => x.id === a[4]);
       return out(c?._key === "good" ? { valid: true } : { valid: false, error: "Invalid API key" });
+    }
+    if (cmd === "models manual nvidia") return out(state.manual.map((id) => ({ id, provider: "nvidia", source: "manual" })));
+    if (a[0] === "models" && a[1] === "add") {
+      if (failAdd) return { code: 1, stdout: "", stderr: "HTTP 500" };
+      state.manual.push(a[3]);
+      return { code: 0, stdout: "added", stderr: "" };
     }
     if (cmd === "api api-keys post-api-keys") return out({ key: `sk-test-${++state.keys}` });
     if (cmd === "api combos get-api-combos") return out({ combos: state.combos });
@@ -169,6 +175,39 @@ test("runSetup: builds combos from passing models in order, writes config, insta
   const kitDir = env.OPENCODE_CONFIG_DIR;
   for (const rel of listKitFiles()) assert.ok(existsSync(join(kitDir, rel)), rel);
   assert.equal(core.kitStatus().installed, listKitFiles().length);
+  assert.ok(existsSync(join(kitDir, "plugins", "model-fallback", "index.ts")), "plugin installed next to agents/skills");
+});
+
+test("Inkling Small 2 leads the code candidates, then Mistral Large 4", () => {
+  assert.deepEqual(CODE_CANDIDATES.slice(0, 2), ["nvidia/thinkingmachines/inkling-2-small", "nvidia/mistralai/mistral-large-4-1t-a52b"]);
+});
+
+test("runSetup: registers the manual Inkling model before probing, once", async () => {
+  const fake = fakeOmniroute({ passing: [CODE_CANDIDATES[0]], providers: ["nvidia"] });
+  const { env } = tmpEnv();
+  const core = createCore({ runCli: fake.runCli, fetchImpl: fake.fetchImpl, env });
+  await core.runSetup({ kit: false });
+  assert.deepEqual(fake.state.manual, ["thinkingmachines/inkling-2-small"]);
+  assert.ok(fake.state.calls.some((c) => c.startsWith("models add nvidia thinkingmachines/inkling-2-small --name Inkling Small 2")));
+  await core.runSetup({ kit: false });
+  assert.equal(fake.state.calls.filter((c) => c.startsWith("models add")).length, 1, "second run skips the add");
+});
+
+test("runSetup: manual model already present is not re-added; no nvidia connection means no add", async () => {
+  const have = fakeOmniroute({ passing: [CODE_CANDIDATES[0]], providers: ["nvidia"], manual: ["thinkingmachines/inkling-2-small"] });
+  await createCore({ runCli: have.runCli, fetchImpl: have.fetchImpl, env: tmpEnv().env }).runSetup({ kit: false });
+  assert.ok(!have.state.calls.some((c) => c.startsWith("models add")));
+  const none = fakeOmniroute({ passing: [CODE_CANDIDATES[0]], providers: ["openrouter"] });
+  await createCore({ runCli: none.runCli, fetchImpl: none.fetchImpl, env: tmpEnv().env }).runSetup({ kit: false });
+  assert.ok(!none.state.calls.some((c) => c.startsWith("models ")));
+});
+
+test("runSetup: a failed manual add only warns and setup still finishes", async () => {
+  const fake = fakeOmniroute({ passing: [CODE_CANDIDATES[0]], providers: ["nvidia"], failAdd: true });
+  const logs = [];
+  const r = await createCore({ runCli: fake.runCli, fetchImpl: fake.fetchImpl, env: tmpEnv().env }).runSetup({ kit: false, log: (l, m) => logs.push(`${l}: ${m}`) });
+  assert.deepEqual(r.code, [CODE_CANDIDATES[0]]);
+  assert.ok(logs.some((l) => l.startsWith("warn:") && l.includes("manual model")));
 });
 
 test("runSetup: re-run replaces combos instead of duplicating, and backs up config", async () => {

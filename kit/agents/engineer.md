@@ -1,7 +1,7 @@
 ---
 description: Careful senior engineer (default). Investigates before acting, verifies with real runs, keeps changes scoped, asks before risky or outward-facing actions, and reports honestly.
 mode: primary
-model: omniroute/free-code
+model: opencode/big-pickle
 steps: 120
 permission:
   bash:

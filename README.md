@@ -50,7 +50,8 @@ A key you already export yourself (for example in `~/.zshrc`) is used and never 
 
 | OpenCode model | Used for | Fallback chain (priority order) |
 |---|---|---|
-| `omniroute/free-code` | default model, and the engineer agent's model | Mistral Large 4 (NVIDIA) → Nemotron 3 Ultra 550B (NVIDIA, then OpenRouter) → Nemotron 3.5 Super VL → Laguna XS 2.1 → GLM 5.3 Flash → Step 5 → GPT-OSS 120B (Cerebras) |
+| `opencode/big-pickle` | the engineer agent's starting model; the `model-fallback` plugin moves the session down the chain below when a model hits its usage limit | `opencode/big-pickle` → `opencode/hy4-flash-free` → `opencode/deepseek-v4.1-flash-free` (OpenCode Zen free models) → `omniroute/free-code` |
+| `omniroute/free-code` | last link of that chain, and the default model for other agents | Inkling Small 2 (NVIDIA) → Mistral Large 4 (NVIDIA) → Nemotron 3 Ultra 550B (NVIDIA, then OpenRouter) → Nemotron 3.5 Super VL → Laguna XS 2.1 → GLM 5.3 Flash → Step 5 → GPT-OSS 120B (Cerebras) |
 | `omniroute/free-fast` | `small_model`: titles, summaries | Laguna XS 2.1 → Nemotron 3.5 Super VL → Nemotron 3.5 Lightning |
 
 The combos use OmniRoute's **lkgp** (last known good) strategy: a session stays on the model that last worked and only moves on when it fails. (Plain *priority* jumps back to the first model on every request, so a rate-limited first model makes the agent switch models mid-task, which is how agents end up looping.) Models that fail the test are left out; models that are only rate-limited at setup time are kept as fallbacks. Edit `CODE_CANDIDATES` / `FAST_CANDIDATES` in [`lib/core.mjs`](lib/core.mjs) to change the list.
@@ -80,7 +81,11 @@ Every model was given two real OpenCode tasks: fix three seeded bugs across file
 | Old `free-code` (MiniMax first, priority) | ❌ timeout, 0/6 | alternated MiniMax/Nemotron and stalled |
 | **New `free-code`** (lkgp) | ✅ 139 s | stayed on Nemotron 3 Ultra for all 19 requests |
 
-OpenCode's own free **Zen** models (`opencode/big-pickle`, `opencode/hy4-flash-free`, `opencode/deepseek-v4.1-flash-free`) also did well: Big Pickle was the fastest of all (38 s). They are built into OpenCode, but they only work from the OpenCode app, so OmniRoute can't put them in a combo. Pick one with `/models` when you want speed; switch back to `omniroute/free-code` if it gets rate-limited.
+OpenCode's own free **Zen** models (`opencode/big-pickle`, `opencode/hy4-flash-free`, `opencode/deepseek-v4.1-flash-free`) also did well: Big Pickle was the fastest of all (38 s). They are built into OpenCode, so OmniRoute can't put them in a combo.
+
+**2026-12-06/07 weekend tests:** Inkling Small 2 and Mistral Large 4 ranked best among the OmniRoute models (good but slow), so Inkling now leads `CODE_CANDIDATES`. Zen free models rank above both.
+
+**The chain.** Zen free models have usage limits. The [`model-fallback`](kit/plugins/model-fallback/index.ts) plugin (installed to `~/.config/opencode/plugins/`, OpenCode 2.x) watches for a failed turn with `provider.free-limit`, `provider.quota` or `provider.rate-limit` (after OpenCode's own retries) and switches the session to the next model in the chain. If the failure was on the first step it re-sends your prompt; if earlier steps had succeeded it sends a short "continue where you stopped" message instead. Each switch is logged to `plugins/model-fallback/fallback.log`. Edit the `CHAIN` constant at the top of the plugin to change the order. OpenCode 1.x ignores the plugin (it only loads `.ts`/`.js` files directly in `plugins/`), so there the engineer agent stays on its Zen model with no fallback.
 
 Your existing OpenCode config is backed up (`opencode.json.bak-<time>`) and merged, so your other settings stay.
 

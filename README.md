@@ -103,6 +103,10 @@ Tested with the free combos: OpenCode fixed a seeded bug and verified it with th
 
 **Token saver (optional, off by default)**: a switch in the UI turns on OmniRoute's RTK optimizer for tool output only (build logs, test runs, listings) so free-tier limits last longer. File reads are left intact.
 
+## Claude Code team setup
+
+`claude/` holds the matching setup for Claude Code: Opus plans and oversees, a Sonnet `coder` agent writes the code, a Haiku `grunt` agent does searches and test runs. It is not installed by the setup scripts; see [claude/README.md](claude/README.md).
+
 ## How it works
 
 ```

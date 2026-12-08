@@ -65,6 +65,25 @@ test("mergeOpencodeConfig keeps a default agent the user chose", () => {
   assert.equal(out.default_agent, "build");
 });
 
+test("mergeOpencodeConfig wires the memory MCP server and denies memory_* by default", () => {
+  const srv = "/home/u/.config/opencode/mcp/memory/server.mjs";
+  const out = mergeOpencodeConfig({ mcp: { other: { type: "remote", url: "https://x" } }, permission: { skill: { a: "deny" } } }, { base: "http://x", key: "k", code: ["a/b"], fast: [], memoryServer: srv });
+  assert.deepEqual(out.mcp.memory, { type: "local", command: [process.execPath, srv], enabled: true, codemode: false });
+  assert.ok(out.mcp.other, "other MCP servers kept");
+  assert.equal(out.permission["memory_*"], "deny");
+  assert.deepEqual(out.permission.skill, { a: "deny" });
+  const win = "C:\\Users\\u\\.config\\opencode\\mcp\\memory\\server.mjs";
+  assert.equal(JSON.parse(JSON.stringify(mergeOpencodeConfig({}, { base: "http://x", key: "k", code: [], fast: [], memoryServer: win }))).mcp.memory.command[1], win);
+});
+
+test("mergeOpencodeConfig keeps a user-set memory server and memory_* permission", () => {
+  const mine = { type: "local", command: ["node", "/mine.mjs"], enabled: false };
+  const out = mergeOpencodeConfig({ mcp: { memory: mine }, permission: { "memory_*": "ask" } }, { base: "http://x", key: "k", code: [], fast: [], memoryServer: "/s.mjs" });
+  assert.deepEqual(out.mcp.memory, mine);
+  assert.equal(out.permission["memory_*"], "ask");
+  assert.equal(mergeOpencodeConfig({}, { base: "http://x", key: "k", code: [], fast: [] }).mcp, undefined, "no memory server path, no mcp entry");
+});
+
 test("every provider has an env var name and a key URL", async () => {
   const { PROVIDERS } = await import("../lib/core.mjs");
   for (const p of PROVIDERS) {
@@ -324,5 +343,5 @@ test("Claude Code skills are turned off in OpenCode, user choices kept", async (
   assert.equal(cfg.permission.bash, "ask");
   const off = createCore({ runCli: fake.runCli, fetchImpl: fake.fetchImpl, env: { ...env, OMNI_KIT_KEEP_CLAUDE_SKILLS: "1", OPENCODE_CONFIG: join(env.OPENCODE_CONFIG, "..", "other.json") } });
   off.writeOpencodeConfig({ key: "k", code: ["a"], fast: ["b"] });
-  assert.equal(JSON.parse(readFileSync(join(env.OPENCODE_CONFIG, "..", "other.json"), "utf8")).permission, undefined);
+  assert.deepEqual(JSON.parse(readFileSync(join(env.OPENCODE_CONFIG, "..", "other.json"), "utf8")).permission, { "memory_*": "deny" }, "no skill denies, only the memory rule");
 });

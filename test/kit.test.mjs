@@ -54,6 +54,24 @@ test("the engineer agent is a primary agent with safety rules for chained comman
     assert.ok(text.includes(p), p);
 });
 
+test("engineer allows memory_* (the config denies it for every other agent) and documents memory use", () => {
+  const text = read("agents/engineer.md");
+  const fm = text.split(/^---$/m)[1];
+  assert.match(fm, /^ {2}"memory_\*": allow$/m);
+  assert.match(text, /^# Memory$/m);
+  for (const w of ["memory_read", "memory_save", "feedback", "Never save secrets"]) assert.ok(text.includes(w), w);
+});
+
+test("memory-context plugin only injects for the engineer agent and never throws", () => {
+  assert.ok(files.includes("plugins/memory-context/index.ts"));
+  assert.ok(files.includes("mcp/memory/store.mjs"));
+  const src = read("plugins/memory-context/index.ts");
+  assert.match(src, /import \{ Plugin \} from "@opencode\/plugin"/);
+  assert.match(src, /input\.agent !== AGENT\) return/);
+  assert.match(src, /const AGENT = "engineer"/);
+  assert.match(src, /catch \(e: any\)/);
+});
+
 test("model-fallback plugin: chain ends in the free-code combo and Zen models come first", () => {
   assert.ok(files.includes("plugins/model-fallback/index.ts"));
   const src = read("plugins/model-fallback/index.ts");

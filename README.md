@@ -108,6 +108,14 @@ Tested with the free combos: OpenCode fixed a seeded bug and verified it with th
 
 **Token saver (optional, off by default)**: a switch in the UI turns on OmniRoute's RTK optimizer for tool output only (build logs, test runs, listings) so free-tier limits last longer. File reads are left intact.
 
+## Memory
+
+The `engineer` agent remembers things across sessions: your corrections and preferences, project decisions, build/deploy commands, and the state of unfinished work. The setup adds a small local memory server (`mcp/memory/`, plain Markdown files, no network) to OpenCode and a plugin (`plugins/memory-context/`) that shows the engineer its saved memories at the start of every step.
+
+- Only `engineer` can use it: the config denies `memory_*` for every other agent and `agents/engineer.md` allows it.
+- Memories live in `~/.local/share/opencode/memory` (Windows: `%LOCALAPPDATA%\opencode\memory`), one folder per project plus `global/`. Set `OPENCODE_MEMORY_DIR` to move them. Each is a readable `.md` file you can edit or delete.
+- Tell the engineer "remember: ..." to save something, or "forget ..." to delete it.
+
 ## Claude Code team setup
 
 `claude/` holds the matching setup for Claude Code: Opus plans and oversees, a Sonnet `coder` agent writes the code, a Haiku `grunt` agent does searches and test runs. It is not installed by the setup scripts; see [claude/README.md](claude/README.md).

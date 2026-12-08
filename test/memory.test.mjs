@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,9 +8,15 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'mcp', 'memory', 'server.mjs');
 
+// Servers still running when a test fails (it never reaches stop()) would keep the runner alive.
+const live = new Set();
+after(() => { for (const c of live) c.kill(); });
+
 function start() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-test-'));
   const child = spawn(process.execPath, [SERVER], { env: { ...process.env, OPENCODE_MEMORY_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] });
+  live.add(child);
+  child.on('exit', () => live.delete(child));
   let buf = '';
   const waiters = [];
   const queue = [];
@@ -39,8 +45,9 @@ function start() {
 }
 
 const text = (r) => r.content[0].text;
-const P1 = '/tmp/work/alpha';
-const P2 = '/tmp/work/beta';
+// Absolute on every OS (on Windows resolve() adds the drive letter, as the server does).
+const P1 = path.resolve('/tmp/work/alpha');
+const P2 = path.resolve('/tmp/work/beta');
 const mem = (extra) => ({ project: P1, name: 'build-cmds', description: 'How to build', type: 'project', body: 'Run npm test\nthen npm run check', ...extra });
 
 test('initialize negotiates version and ping works', async () => {
